@@ -7,6 +7,11 @@ let client;
 let modelList; // ordered candidates, best first
 const getClient = () => (client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
 export const hasKey = () => Boolean(process.env.GEMINI_API_KEY?.trim());
+/** Test hook: swap in a fake client. */
+export function _setClient(fake) {
+  client = fake;
+  modelList = undefined;
+}
 
 /**
  * Order model names best-first for a free key: stable Flash-Lite (most free quota),
@@ -45,7 +50,8 @@ async function generateJSON(prompt, schema) {
       const res = await getClient().models.generateContent({
         model,
         contents: prompt,
-        config: { responseMimeType: 'application/json', responseJsonSchema: schema, temperature: 0.4 },
+        // Schemas below use the SDK's Type enum (OpenAPI subset), so they go in responseSchema.
+        config: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.4 },
       });
       activeModel = model;
       return JSON.parse(res.text);
