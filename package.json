@@ -1,0 +1,15 @@
+{
+  "name": "ai-radar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Daily AI radar: what people built, new tools, startups and features",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "fast-xml-parser": "^5.12.1"
+  }
+}
