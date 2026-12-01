@@ -5,17 +5,20 @@ A daily feed of what's new in AI: tools to try, new startups, new models and fea
 Sources: Hacker News + Show HN, Product Hunt, GitHub (new AI repos), Hugging Face trending models & Spaces, and the OpenAI, Google AI, DeepMind and Hugging Face blogs.
 
 ## Run it
-Double-click **`Start AI Radar.cmd`**, or run `npm start` and open http://localhost:5173.
+Double-click **`Start AI Radar.cmd`**. It opens http://localhost:4317 when it's ready. Keep the black window open while you use it.
+(Or run `npm start` in this folder.)
 
 ## Turn on the AI cards (free)
 1. Get a free key at https://aistudio.google.com/apikey
-2. Copy `.env.example` to `.env` and paste the key after `GEMINI_API_KEY=`
-3. Restart the app
+2. Open the `.env` file in this folder with Notepad and paste the key right after `GEMINI_API_KEY=`. Save.
+   (If `.env` is missing, copy `.env.example` and name the copy `.env`. Make sure it doesn't end up as `.env.txt`.)
+3. Close the AI Radar window and start it again
 
 Without a key the app still works, showing each source's own description.
-On the free tier Google may use what you send to improve its products. Only public post titles/descriptions are sent.
+On the free tier Google may use what you send to improve its products. Only public post titles and descriptions are sent.
 
 ## Dev
 - `npm test`: unit tests
 - `node scripts/probe.js`: fetch every source once and print a sample
 - Cache lives in `data/cache.json` (gitignored). Delete it to start fresh.
+- Different port: add `PORT=4318` to `.env`.

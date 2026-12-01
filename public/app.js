@@ -115,7 +115,7 @@ function renderIdeas() {
     msg.className = 'ideas-empty';
     if (!ai.hasKey) {
       msg.innerHTML =
-        'Ideas appear here once Gemini is connected. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, rename <code>.env.example</code> to <code>.env</code>, paste the key after <code>GEMINI_API_KEY=</code>, and restart the app.';
+        'Ideas appear here once Gemini is connected. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, open the <code>.env</code> file in the AI Radar folder with Notepad, paste the key right after <code>GEMINI_API_KEY=</code>, save, and restart AI Radar.';
     } else if (ai.state === 'working') {
       msg.textContent = `Reading today's feed to pick ideas: ${ai.done} of ${ai.total} items summarised.`;
     } else {

@@ -5,7 +5,7 @@
       "name": "ai-radar",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["start"],
-      "port": 5173
+      "port": 4317
     }
   ]
 }
