@@ -7,7 +7,7 @@ import { getDigest } from './digest.js';
 
 const PORT = Number(process.env.PORT) || 4317;
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');

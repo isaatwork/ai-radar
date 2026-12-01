@@ -81,11 +81,13 @@ const CARD_SCHEMA = {
   },
 };
 
-const CARD_PROMPT = `You write cards for "AI Radar", a daily feed for an electronic-engineering student in Germany who wants to
+const CARD_PROMPT = `You write cards for "AI Radar", a daily feed for a student builder (electronics + web skills) who wants to
 (1) find ideas for projects/startups, (2) find AI tools to try, (3) know new startups and features.
 For EACH item below return one object. Rules:
-- tag: Tool (usable app/product/demo), Startup (a new company/product launch), Model/Feature (new model or new feature from a lab),
-  Open-source (code repo/library), Discussion (essay, opinion, news without a thing to try).
+- tag: Tool (usable app/product/demo), Startup (a new company/product launch), Model/Feature (any new AI model, including
+  open-weights models, or a new feature from a company), Open-source (code repo/library/framework, not a model),
+  Discussion (essay, opinion, news without a thing to try).
+- tryIt: what the link lets you do; only mention a site if it is the item's own url.
 - problem: plain English, no hype, max 25 words. If unclear from the data, say what it appears to be.
 - who: from the author/source fields; never invent a company. "HN user xyz" is fine.
 - idea: specific and buildable (mention who it's for). Embedded/hardware angles welcome when they fit.
@@ -118,10 +120,10 @@ const IDEAS_SCHEMA = {
   items: {
     type: Type.OBJECT,
     properties: {
-      title: { type: Type.STRING, description: 'Catchy 3-7 word name for the idea' },
-      pitch: { type: Type.STRING, description: 'Two sentences: what you build and for whom.' },
-      whyNow: { type: Type.STRING, description: 'One sentence: what in today\'s feed makes this possible/timely.' },
-      firstStep: { type: Type.STRING, description: 'One concrete thing to do this weekend to start.' },
+      title: { type: Type.STRING, description: 'Catchy 2-5 word name for the idea' },
+      pitch: { type: Type.STRING, description: 'Max 28 words: what you build and for whom.' },
+      whyNow: { type: Type.STRING, description: "Max 20 words: what in today's feed makes this possible/timely." },
+      firstStep: { type: Type.STRING, description: 'Max 20 words: one concrete thing to do this weekend to start.' },
       basedOn: { type: Type.ARRAY, items: { type: Type.INTEGER }, description: 'indices of the items it builds on' },
     },
     required: ['title', 'pitch', 'whyNow', 'firstStep', 'basedOn'],

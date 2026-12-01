@@ -17,6 +17,12 @@ Double-click **`Start AI Radar.cmd`**. It opens http://localhost:4317 when it's 
 Without a key the app still works, showing each source's own description.
 On the free tier Google may use what you send to improve its products. Only public post titles and descriptions are sent.
 
+## On your phone (anywhere)
+A free GitHub Actions job (`.github/workflows/daily.yml`) rebuilds the feed twice a day and publishes it to GitHub Pages.
+The Gemini key lives in the repo's secrets (`GEMINI_API_KEY`), never in code.
+On iPhone: open the Pages link in Safari → Share → **Add to Home Screen**.
+To rebuild right now: `gh workflow run daily.yml`.
+
 ## Dev
 - `npm test`: unit tests
 - `node scripts/probe.js`: fetch every source once and print a sample

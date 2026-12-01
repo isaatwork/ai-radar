@@ -81,6 +81,8 @@ function startSummaries() {
         added += map.size;
         ai_.done = Math.min(todo.length, i + batch.length);
         await saveCache(cache);
+        // Small gap between calls keeps us under the free tier's per-minute limit.
+        if (i + ai.BATCH < todo.length) await new Promise((r) => setTimeout(r, 2500));
       }
       const day = new Date().toDateString();
       const ideasStale = !cache.ideas || added > 0 || new Date(cache.ideas.at).toDateString() !== day;
@@ -116,6 +118,15 @@ function view() {
     ai: { ...ai_, model: ai.activeModel, hasKey: ai.hasKey() },
     refreshing: Boolean(building),
   };
+}
+
+/** For the static site build: fetch, summarise everything, pick ideas, then return the finished view. */
+export async function buildStatic() {
+  await ensureCache();
+  await build();
+  if (summarizing) await summarizing;
+  if (ai_.state === 'error') console.warn('[ai]', ai_.message);
+  return view();
 }
 
 /** Main entry for the server. Waits for sources only on the very first load; AI runs in the background. */
