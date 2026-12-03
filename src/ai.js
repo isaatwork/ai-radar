@@ -5,7 +5,7 @@ export const BATCH = 20;
 
 let client;
 let modelList; // ordered candidates, best first
-const getClient = () => (client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
+const getClient = () => (client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 45000 } }));
 export const hasKey = () => Boolean(process.env.GEMINI_API_KEY?.trim());
 /** Test hook: swap in a fake client. */
 export function _setClient(fake) {
@@ -41,27 +41,54 @@ export async function candidates() {
 
 export let activeModel = null;
 
-/** Call Gemini with a JSON schema; on quota/missing-model errors, try the next candidate model. */
+/** Errors worth another try: limits, overloads, missing models, dropped connections. */
+export const isQuota = (msg) => /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg);
+const isRetryable = (e) => {
+  const msg = String(e?.message || e);
+  return (
+    e instanceof SyntaxError || // cut-off JSON
+    isQuota(msg) ||
+    /\b(404|500|502|503|504)\b|NOT_FOUND|not found|UNAVAILABLE|INTERNAL|high demand|overloaded|fetch failed|time(d )?out|abort/i.test(msg)
+  );
+};
+
+/** Waits between rounds, and the most time one request may take in total. Tests shorten these. */
+export const _timing = { backoff: [5000, 15000], budget: 150000 };
+
+/**
+ * Call Gemini with a JSON schema. An overload usually hits one model at a time, so each
+ * round tries several models; if all fail, wait a little and go round again.
+ */
 async function generateJSON(prompt, schema) {
-  const list = await candidates();
-  let lastErr;
-  for (const model of list.slice(0, 3)) {
+  const started = Date.now();
+  for (let round = 0; ; round++) {
+    let lastErr;
     try {
-      const res = await getClient().models.generateContent({
-        model,
-        contents: prompt,
-        // Schemas below use the SDK's Type enum (OpenAPI subset), so they go in responseSchema.
-        config: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.4 },
-      });
-      activeModel = model;
-      return JSON.parse(res.text);
+      for (const model of (await candidates()).slice(0, 4)) {
+        try {
+          const res = await getClient().models.generateContent({
+            model,
+            contents: prompt,
+            // Schemas below use the SDK's Type enum (OpenAPI subset), so they go in responseSchema.
+            config: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.4 },
+          });
+          const data = JSON.parse(res.text);
+          activeModel = model;
+          return data;
+        } catch (e) {
+          if (!isRetryable(e)) throw e;
+          lastErr = e;
+          console.warn(`[ai] ${model}: ${String(e?.message || e).slice(0, 140)}`);
+        }
+        if (Date.now() - started > _timing.budget) break;
+      }
     } catch (e) {
+      if (!isRetryable(e)) throw e;
       lastErr = e;
-      const msg = String(e?.message || e);
-      if (!/(429|404|RESOURCE_EXHAUSTED|NOT_FOUND|not found|quota)/i.test(msg)) throw e;
     }
+    if (round >= _timing.backoff.length || Date.now() - started > _timing.budget) throw lastErr;
+    await new Promise((r) => setTimeout(r, _timing.backoff[round]));
   }
-  throw lastErr;
 }
 
 const CARD_SCHEMA = {

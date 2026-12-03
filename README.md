@@ -18,7 +18,11 @@ Without a key the app still works, showing each source's own description.
 On the free tier Google may use what you send to improve its products. Only public post titles and descriptions are sent.
 
 ## On your phone (anywhere)
-A free GitHub Actions job (`.github/workflows/daily.yml`) rebuilds the feed twice a day and publishes it to GitHub Pages.
+A free GitHub Actions job (`.github/workflows/daily.yml`) rebuilds the feed about every 3 hours and publishes it to GitHub Pages.
+It needs GitHub and your free Gemini key only: no Claude plan, and your PC can be off.
+GitHub sometimes starts scheduled jobs late or skips one; the next one catches up.
+If Gemini is busy, the job tries other models, and anything still missing is written in the next update.
+The phone app checks for a newer feed whenever you reopen it, and keeps the last one for when you have no signal.
 The Gemini key lives in the repo's secrets (`GEMINI_API_KEY`), never in code.
 On iPhone: open the Pages link in Safari → Share → **Add to Home Screen**.
 To rebuild right now: `gh workflow run daily.yml`.

@@ -62,7 +62,35 @@ async function build() {
   startSummaries();
 }
 
-/** Summarise new items in the background (batches, one call at a time), then refresh Top 3 ideas. */
+/**
+ * Summarise items batch by batch. A failed batch is skipped so the others still get cards;
+ * we stop early only when the free limit is used up or two batches in a row fail.
+ */
+export async function summarizeAll(todo, { summarize = ai.summarizeBatch, onBatch = async () => {}, pause = 2500 } = {}) {
+  const out = { added: 0, error: null, stopped: false };
+  let failsInARow = 0;
+  for (let i = 0; i < todo.length; i += ai.BATCH) {
+    const batch = todo.slice(i, i + ai.BATCH);
+    try {
+      const map = await summarize(batch);
+      out.added += map.size;
+      failsInARow = 0;
+      await onBatch(map, Math.min(todo.length, i + batch.length));
+    } catch (e) {
+      out.error = String(e?.message || e);
+      console.error('[ai] batch skipped:', out.error.slice(0, 200));
+      if (ai.isQuota(out.error) || ++failsInARow >= 2) {
+        out.stopped = true;
+        break;
+      }
+    }
+    // Small gap between calls keeps us under the free tier's per-minute limit.
+    if (i + ai.BATCH < todo.length) await new Promise((r) => setTimeout(r, pause));
+  }
+  return out;
+}
+
+/** Summarise new items in the background, then pick the day's Top 3 ideas. */
 function startSummaries() {
   if (summarizing) return;
   if (!ai.hasKey()) {
@@ -72,35 +100,42 @@ function startSummaries() {
   summarizing = (async () => {
     const todo = needsSummary(cache.digest.items, cache.cards);
     Object.assign(ai_, { state: 'working', done: 0, total: todo.length, message: '' });
-    let added = 0;
     try {
-      for (let i = 0; i < todo.length; i += ai.BATCH) {
-        const batch = todo.slice(i, i + ai.BATCH);
-        const map = await ai.summarizeBatch(batch);
-        for (const [id, fields] of map) cache.cards[id] = { ...fields, at: Date.now() };
-        added += map.size;
-        ai_.done = Math.min(todo.length, i + batch.length);
-        await saveCache(cache);
-        // Small gap between calls keeps us under the free tier's per-minute limit.
-        if (i + ai.BATCH < todo.length) await new Promise((r) => setTimeout(r, 2500));
-      }
-      const day = new Date().toDateString();
-      const ideasStale = !cache.ideas || added > 0 || new Date(cache.ideas.at).toDateString() !== day;
-      if (ideasStale) {
+      const res = await summarizeAll(todo, {
+        onBatch: async (map, done) => {
+          for (const [id, fields] of map) cache.cards[id] = { ...fields, at: Date.now() };
+          ai_.done = done;
+          await saveCache(cache);
+        },
+      });
+      let error = res.error;
+      // New ideas once a day, so "today's 3 ideas" don't change with every update.
+      const today = cache.ideas?.list?.length && new Date(cache.ideas.at).toDateString() === new Date().toDateString();
+      if (!today && !res.stopped) {
         const cards = mergeCards(cache.digest.items, cache.cards).filter((c) => c.summarized);
         if (cards.length) {
-          cache.ideas = { at: Date.now(), list: await ai.topIdeas(cards) };
-          await saveCache(cache);
+          try {
+            const list = await ai.topIdeas(cards);
+            if (list.length) cache.ideas = { at: Date.now(), list };
+            await saveCache(cache);
+          } catch (e) {
+            error = String(e?.message || e);
+          }
         }
       }
-      Object.assign(ai_, { state: 'done', message: '' });
+      const left = needsSummary(cache.digest.items, cache.cards).length;
+      if (!error) Object.assign(ai_, { state: 'done', message: '' });
+      else {
+        const why = ai.isQuota(error) ? 'Gemini free limit reached for now' : 'Gemini was busy';
+        Object.assign(ai_, {
+          state: 'partial',
+          message: `${why}: ${left} items still show their source text. The next update tries again.`,
+        });
+        console.error('[ai]', error.slice(0, 300));
+      }
     } catch (e) {
       const msg = String(e?.message || e);
-      const quota = /(429|RESOURCE_EXHAUSTED|quota)/i.test(msg);
-      Object.assign(ai_, {
-        state: 'error',
-        message: quota ? 'Gemini free limit reached for now; the rest will be summarised on the next refresh.' : `Gemini error: ${msg.slice(0, 200)}`,
-      });
+      Object.assign(ai_, { state: 'error', message: `Could not write AI cards: ${msg.slice(0, 200)}` });
       console.error('[ai]', msg);
     } finally {
       summarizing = null;
@@ -125,7 +160,7 @@ export async function buildStatic() {
   await ensureCache();
   await build();
   if (summarizing) await summarizing;
-  if (ai_.state === 'error') console.warn('[ai]', ai_.message);
+  if (ai_.state !== 'done') console.warn(`::warning::AI cards ${ai_.state}: ${ai_.message}`);
   return view();
 }
 
@@ -139,6 +174,6 @@ export async function getDigest({ refresh = false } = {}) {
       .finally(() => (building = null));
   }
   if (!cache.digest && building) await building;
-  else if (cache.digest && !summarizing && ai.hasKey() && needsSummary(cache.digest.items, cache.cards).length && ai_.state !== 'error') startSummaries();
+  else if (cache.digest && !summarizing && ai.hasKey() && ai_.state === 'off' && needsSummary(cache.digest.items, cache.cards).length) startSummaries();
   return view();
 }

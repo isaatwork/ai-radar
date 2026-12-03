@@ -2,8 +2,9 @@ name: Daily AI Radar
 
 on:
   schedule:
-    - cron: '30 4 * * *'   # ~05:30 / 06:30 in Germany
-    - cron: '0 14 * * *'   # ~15:00 / 16:00 in Germany
+    # Every 3 hours. GitHub runs these "best effort": they can start late or be skipped
+    # (all of 2 Dec 2026 was), so there are many chances per day, away from the busy full hour.
+    - cron: '17 */3 * * *'
   workflow_dispatch: {}
 
 permissions:

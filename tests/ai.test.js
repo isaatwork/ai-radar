@@ -57,3 +57,37 @@ test('topIdeas turns basedOn indices into card ids', async () => {
   const ideas = await ai.topIdeas(items);
   assert.deepEqual(ideas[0].basedOn, ['b']);
 });
+
+const okCard = { text: JSON.stringify([{ i: 0, tag: 'Tool', problem: 'P', who: 'W', idea: 'I', tryIt: 'T' }]) };
+const busy = () => new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}');
+
+test('a 503 overload moves on to the next model', async () => {
+  const c = fakeClient((req, n) => {
+    if (n === 1) throw busy();
+    return okCard;
+  });
+  ai._setClient(c);
+  const map = await ai.summarizeBatch(items.slice(0, 1));
+  assert.equal(map.size, 1);
+  assert.deepEqual(c.calls.map((x) => x.model), ['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
+});
+
+test('when every model is overloaded it waits and goes round again', async () => {
+  ai._timing.backoff = [1, 1];
+  const c = fakeClient((req, n) => {
+    if (n <= 2) throw busy();
+    return okCard;
+  });
+  ai._setClient(c);
+  assert.equal((await ai.summarizeBatch(items.slice(0, 1))).size, 1);
+  assert.equal(c.calls.length, 3);
+});
+
+test('a bad key fails at once instead of retrying', async () => {
+  const c = fakeClient(() => {
+    throw new Error('{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}');
+  });
+  ai._setClient(c);
+  await assert.rejects(ai.summarizeBatch(items), /API key not valid/);
+  assert.equal(c.calls.length, 1);
+});

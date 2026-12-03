@@ -8,7 +8,7 @@ const TAGS = [
   ['Discussion', 'Discussions'],
 ];
 const DAY = 864e5;
-// On localhost the Node server is live; on GitHub Pages we read the digest built each morning.
+// On localhost the Node server is live; on GitHub Pages we read the digest built every few hours.
 const STATIC = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
 const state = {
@@ -21,7 +21,7 @@ const state = {
 
 // "New" = not seen on a previous visit. The snapshot is taken once per page load.
 const seenBefore = new Set(JSON.parse(localStorage.getItem('seenIds') || '[]'));
-const firstVisit = seenBefore.size === 0;
+let firstVisit = seenBefore.size === 0;
 const isNew = (c) => !firstVisit && !seenBefore.has(c.id);
 
 const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
@@ -113,6 +113,9 @@ function coverSlide(cards) {
   const newCount = cards.filter(isNew).length;
   sheet.append(ul);
   if (state.data?.generatedAt) sheet.append(el('p', 'updated', `Updated ${ago(state.data.generatedAt)}${newCount ? `, ${newCount} new since your last visit` : ''}.`));
+  if (STATIC && Date.now() - state.data.generatedAt > 9 * 36e5) {
+    sheet.append(el('p', 'notice late', 'Updates are running late, or you are offline. This is the last feed that came through.'));
+  }
   const hint = el('div', 'hint');
   hint.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>';
   hint.append(state.data?.ideas?.length ? 'Swipe up for 3 ideas you could build' : 'Swipe up to start');
@@ -346,7 +349,7 @@ function renderStatus() {
   if (d.generatedAt) parts.push(`Updated ${ago(d.generatedAt)}`);
   if (d.refreshing) parts.push('fetching fresh items');
   if (d.ai?.state === 'working') parts.push(`Gemini is writing cards (${d.ai.done}/${d.ai.total})`);
-  if (d.ai?.state === 'error') {
+  if (d.ai?.state === 'error' || d.ai?.state === 'partial') {
     s.classList.add('warn');
     parts.push(d.ai.message);
   }
@@ -394,16 +397,37 @@ function setWindow(w) {
   render(true);
 }
 
+let toastT;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => (t.hidden = true), 4500);
+}
+
 let pollTimer;
-async function load(refresh = false) {
+let lastLoad = 0;
+/** refresh: the person pressed Refresh. quiet: the app was reopened, so only redraw if there is a newer feed. */
+async function load({ refresh = false, quiet = false } = {}) {
   clearTimeout(pollTimer);
+  lastLoad = Date.now();
   const url = STATIC ? `digest.json?t=${Date.now()}` : `api/digest${refresh ? '?refresh=1' : ''}`;
+  const old = state.data;
+  let next;
   try {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) throw new Error(`answered ${res.status}`);
-    state.data = await res.json();
+    next = await res.json();
   } catch (e) {
-    const msg = STATIC ? `Could not load today's feed (${e.message}). Check your connection and press Refresh.` : `Could not reach the AI Radar server (${e.message}). Is it still running?`;
+    $('#refresh').disabled = false;
+    if (old) {
+      // Keep what is on screen; a failed update should never take the feed away.
+      if (!quiet) toast('No connection. Showing the feed you already have.');
+      lastLoad = 0; // try again the next time the app is opened
+      return;
+    }
+    const msg = STATIC ? `Could not load the feed (${e.message}). Check your connection and press Refresh.` : `Could not reach the AI Radar server (${e.message}). Is it still running?`;
     const p = el('p', 'notice', msg);
     if (state.view === 'swipe') {
       const s = el('section', 'slide');
@@ -412,13 +436,33 @@ async function load(refresh = false) {
       s.append(sheet);
       $('#reel').replaceChildren(s);
     } else $('#status').replaceChildren(p);
-    $('#refresh').disabled = false;
     return;
   }
-  const ids = new Set([...seenBefore, ...state.data.cards.map((c) => c.id)]);
+  const newer = Boolean(old) && next.generatedAt > old.generatedAt;
+  if (STATIC && old && !newer) {
+    $('#refresh').disabled = false;
+    if (refresh) toast(`You have the latest feed, updated ${ago(old.generatedAt)}. A new one comes about every 3 hours.`);
+    return;
+  }
+  if (newer) {
+    // Everything from the previous feed now counts as seen, so "new" marks only what just arrived.
+    old.cards.forEach((c) => seenBefore.add(c.id));
+    firstVisit = false;
+    state.window = localStorage.getItem('window') || 'day'; // undo the automatic switch to the week below
+    $('#toast').hidden = true;
+  }
+  state.data = next;
+  const ids = new Set([...seenBefore, ...next.cards.map((c) => c.id)]);
   localStorage.setItem('seenIds', JSON.stringify([...ids].slice(-1500)));
-  render(refresh);
-  if (!STATIC && (state.data.refreshing || state.data.ai?.state === 'working')) pollTimer = setTimeout(() => load(), 4000);
+  // Never open on an empty day: show the week instead (the saved choice stays as it was).
+  if (state.window === 'day' && !inWindow().length) state.window = 'week';
+  render(refresh || newer);
+  if (!STATIC && (next.refreshing || next.ai?.state === 'working')) pollTimer = setTimeout(() => load(), 4000);
+}
+
+// iPhones bring a home-screen app back from memory without reloading it, so check for a newer feed on return.
+function onReturn() {
+  if (document.visibilityState === 'visible' && Date.now() - lastLoad > 10 * 60e3) load({ quiet: true });
 }
 
 // ---------------------------------------------------------------- wire up
@@ -434,7 +478,7 @@ $('#search').addEventListener('input', (e) => {
 });
 $('#refresh').addEventListener('click', () => {
   $('#refresh').disabled = true;
-  load(true);
+  load({ refresh: true });
 });
 // Keyboard on desktop: arrows / j k / space move one card.
 document.addEventListener('keydown', (e) => {
@@ -452,6 +496,13 @@ addEventListener('resize', () => {
   resizeT = setTimeout(fitSheets, 150);
 });
 document.fonts?.ready.then(fitSheets);
+document.fonts?.addEventListener?.('loadingdone', () => {
+  measureBar();
+  fitSheets();
+});
+document.addEventListener('visibilitychange', onReturn);
+addEventListener('pageshow', (e) => e.persisted && onReturn());
+if (STATIC && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 const skel = el('section', 'slide');
 skel.append(el('div', 'skel-sheet'));
